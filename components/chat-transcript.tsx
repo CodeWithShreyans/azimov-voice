@@ -68,6 +68,9 @@ export function ChatTranscript({
 
     for (const item of history) {
         if (item.type === "message") {
+            // Skip system messages
+            if (item.role === "system") continue
+
             // Extract text from message content
             let text = ""
             for (const c of item.content || []) {

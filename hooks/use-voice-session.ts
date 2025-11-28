@@ -68,6 +68,38 @@ export function useVoiceSession() {
 
             await session.connect({ apiKey: ephemeralKey })
 
+            // session.updateHistory([
+            //     {
+            //         type: "message",
+            //         itemId: "system-1",
+            //         content: [
+            //             {
+            //                 type: "input_text",
+            //                 text: "Start the conversation",
+            //             },
+            //         ],
+            //         role: "system",
+            //     },
+            // ])
+
+            session.transport.sendEvent({
+                type: "conversation.item.create",
+                item: {
+                    type: "message",
+                    role: "system",
+                    content: [
+                        {
+                            type: "input_text",
+                            text: "Start the conversation",
+                        },
+                    ],
+                },
+            })
+
+            session.transport.sendEvent({
+                type: "response.create",
+            })
+
             sessionRef.current = session
             setState("connected")
             setHistory([...session.history])
@@ -143,9 +175,9 @@ export function useVoiceSession() {
     // Agent turn: last message is from user
     const isUserTurn =
         isConnected &&
-        (!lastMessage ||
-            (lastMessage.role === "assistant" &&
-                lastMessage.status === "completed"))
+        lastMessage &&
+        lastMessage.role === "assistant" &&
+        lastMessage.status === "completed"
     const isAgentTurn = isConnected && !isUserTurn
 
     console.log(history)

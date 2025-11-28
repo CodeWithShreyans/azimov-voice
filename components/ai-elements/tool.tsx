@@ -131,11 +131,11 @@ export type ToolOutputProps = ComponentProps<"div"> & {
 // Get the first line of output for preview
 const getFirstLine = (output: ToolUIPart["output"]): string => {
     if (typeof output === "string") {
-        return output.split("\n")[0]
+        return output.split("\n")[0] ?? ""
     }
     if (typeof output === "object" && !isValidElement(output)) {
         const stringified = JSON.stringify(output, null, 2)
-        return stringified.split("\n")[0]
+        return stringified.split("\n")[0] ?? ""
     }
     return ""
 }

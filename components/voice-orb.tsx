@@ -5,14 +5,18 @@ import { cn } from "@/lib/utils"
 type VoiceOrbProps = {
     isAgentTurn: boolean
     onClick: () => void
+    className?: string
 }
 
-export function VoiceOrb({ isAgentTurn, onClick }: VoiceOrbProps) {
+export function VoiceOrb({ isAgentTurn, onClick, className }: VoiceOrbProps) {
     return (
         <button
             type="button"
             onClick={onClick}
-            className="group relative flex size-32 items-center justify-center focus-visible:outline-none"
+            className={cn(
+                "group relative flex size-32 items-center justify-center focus-visible:outline-none",
+                className,
+            )}
             aria-label="End call"
         >
             {/* Outermost glow ring */}

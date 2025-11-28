@@ -11,10 +11,14 @@ type SessionState = "idle" | "connecting" | "connected" | "paused" | "error"
 
 export type MessageTimestamps = Record<string, number>
 
+// Maps the last message ID before image submission to the submitted image URLs
+export type SubmittedImages = Record<string, string[]>
+
 export function useVoiceSession() {
     const [state, setState] = useState<SessionState>("idle")
     const [history, setHistory] = useState<RealtimeItem[]>([])
     const [timestamps, setTimestamps] = useState<MessageTimestamps>({})
+    const [submittedImages, setSubmittedImages] = useState<SubmittedImages>({})
     const sessionRef = useRef<RealtimeSession | null>(null)
     const { city, country } = useLocation()
 
@@ -188,6 +192,7 @@ export function useVoiceSession() {
         }
         setHistory([])
         setTimestamps({})
+        setSubmittedImages({})
         setState("idle")
     }
 
@@ -196,6 +201,45 @@ export function useVoiceSession() {
             sessionRef.current.interrupt()
         }
     }
+
+    const sendMessage = (text: string) => {
+        if (sessionRef.current) {
+            sessionRef.current.sendMessage(text)
+        }
+    }
+
+    const addImage = (imageDataUrl: string, triggerResponse = true) => {
+        if (sessionRef.current) {
+            sessionRef.current.addImage(imageDataUrl, { triggerResponse })
+        }
+    }
+
+    const getLastMessageId = useCallback(() => {
+        // Find the last message in history
+        for (let i = history.length - 1; i >= 0; i--) {
+            const item = history[i]
+            if (item?.type === "message") {
+                return item.itemId
+            }
+        }
+        return null
+    }, [history])
+
+    const storeSubmittedImages = useCallback(
+        (imageUrls: string[]) => {
+            const lastMessageId = getLastMessageId()
+            if (lastMessageId && imageUrls.length > 0) {
+                setSubmittedImages((prev) => ({
+                    ...prev,
+                    [lastMessageId]: [
+                        ...(prev[lastMessageId] || []),
+                        ...imageUrls,
+                    ],
+                }))
+            }
+        },
+        [getLastMessageId],
+    )
 
     // Cleanup on unmount
     useEffect(() => {
@@ -234,6 +278,7 @@ export function useVoiceSession() {
         state,
         history,
         timestamps,
+        submittedImages,
         isAgentTurn,
         isUserTurn,
         isPaused,
@@ -243,5 +288,8 @@ export function useVoiceSession() {
         newChat,
         clear,
         interrupt,
+        sendMessage,
+        addImage,
+        storeSubmittedImages,
     }
 }

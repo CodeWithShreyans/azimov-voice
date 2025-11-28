@@ -5,7 +5,12 @@ import {
     ConversationContent,
     ConversationEmptyState,
 } from "@/components/ai-elements/conversation"
-import { Message, MessageContent } from "@/components/ai-elements/message"
+import {
+    Message,
+    MessageContent,
+    MessageAttachment,
+    MessageAttachments,
+} from "@/components/ai-elements/message"
 import {
     Tool,
     ToolContent,
@@ -15,7 +20,10 @@ import {
 } from "@/components/ai-elements/tool"
 import { TypingIndicator } from "@/components/typing-indicator"
 import type { RealtimeItem } from "@openai/agents/realtime"
-import type { MessageTimestamps } from "@/hooks/use-voice-session"
+import type {
+    MessageTimestamps,
+    SubmittedImages,
+} from "@/hooks/use-voice-session"
 import type { ToolUIPart } from "ai"
 
 type MessageItem = Extract<RealtimeItem, { type: "message" }>
@@ -28,6 +36,7 @@ type DisplayItem =
 type ChatTranscriptProps = {
     history: RealtimeItem[]
     timestamps?: MessageTimestamps
+    submittedImages?: SubmittedImages
     isUserTurn?: boolean
     isAgentTurn?: boolean
 }
@@ -60,6 +69,7 @@ const parseArguments = (args: string): unknown => {
 export function ChatTranscript({
     history,
     timestamps = {},
+    submittedImages = {},
     isUserTurn = false,
     isAgentTurn = false,
 }: ChatTranscriptProps) {
@@ -91,6 +101,20 @@ export function ChatTranscript({
         }
     }
 
+    // Helper to get images for a user message (images submitted right before this message)
+    const getImagesForMessage = (messageIndex: number): string[] => {
+        if (messageIndex <= 0) return []
+
+        // Look for the previous message item
+        for (let i = messageIndex - 1; i >= 0; i--) {
+            const prevItem = displayItems[i]
+            if (prevItem?.kind === "message") {
+                return submittedImages[prevItem.item.itemId] || []
+            }
+        }
+        return []
+    }
+
     // For latency calculation, get messages only
     const messagesWithText = displayItems
         .filter(
@@ -111,7 +135,7 @@ export function ChatTranscript({
                     />
                 ) : (
                     <>
-                        {displayItems.map((displayItem) => {
+                        {displayItems.map((displayItem, index) => {
                             if (displayItem.kind === "function_call") {
                                 const { item } = displayItem
                                 const state = mapStatusToState(item.status)
@@ -156,6 +180,12 @@ export function ChatTranscript({
                             const role =
                                 item.role === "user" ? "user" : "assistant"
 
+                            // Get images for user messages
+                            const messageImages =
+                                role === "user"
+                                    ? getImagesForMessage(index)
+                                    : []
+
                             // Calculate latency for assistant messages
                             let latency: number | null = null
                             if (role === "assistant") {
@@ -187,6 +217,20 @@ export function ChatTranscript({
                                     >
                                         {role === "user" ? "You" : "Assistant"}
                                     </span>
+                                    {messageImages.length > 0 && (
+                                        <MessageAttachments>
+                                            {messageImages.map((url, i) => (
+                                                <MessageAttachment
+                                                    key={`${item.itemId}-img-${i}`}
+                                                    data={{
+                                                        type: "file",
+                                                        url,
+                                                        mediaType: "image/*",
+                                                    }}
+                                                />
+                                            ))}
+                                        </MessageAttachments>
+                                    )}
                                     <MessageContent>{text}</MessageContent>
                                     {latency !== null && (
                                         <span className="text-[10px] text-muted-foreground/60 mt-1 block">

@@ -6,9 +6,24 @@ import {
     ConversationEmptyState,
 } from "@/components/ai-elements/conversation"
 import { Message, MessageContent } from "@/components/ai-elements/message"
+import {
+    Tool,
+    ToolContent,
+    ToolHeader,
+    ToolInput,
+    ToolOutput,
+} from "@/components/ai-elements/tool"
 import { TypingIndicator } from "@/components/typing-indicator"
 import type { RealtimeItem } from "@openai/agents/realtime"
 import type { MessageTimestamps } from "@/hooks/use-voice-session"
+import type { ToolUIPart } from "ai"
+
+type MessageItem = Extract<RealtimeItem, { type: "message" }>
+type FunctionCallItem = Extract<RealtimeItem, { type: "function_call" }>
+
+type DisplayItem =
+    | { kind: "message"; item: MessageItem; text: string }
+    | { kind: "function_call"; item: FunctionCallItem }
 
 type ChatTranscriptProps = {
     history: RealtimeItem[]
@@ -17,75 +32,135 @@ type ChatTranscriptProps = {
     isAgentTurn?: boolean
 }
 
+// Map realtime function_call status to ToolUIPart state
+const mapStatusToState = (
+    status: FunctionCallItem["status"],
+): ToolUIPart["state"] => {
+    switch (status) {
+        case "in_progress":
+            return "input-available" // Shows "Running" with animated clock
+        case "completed":
+            return "output-available" // Shows "Completed" with green check
+        case "incomplete":
+            return "output-error" // Shows "Error"
+        default:
+            return "input-available"
+    }
+}
+
+// Parse JSON arguments string safely
+const parseArguments = (args: string): unknown => {
+    try {
+        return JSON.parse(args)
+    } catch {
+        return { raw: args }
+    }
+}
+
 export function ChatTranscript({
     history,
     timestamps = {},
     isUserTurn = false,
     isAgentTurn = false,
 }: ChatTranscriptProps) {
-    const messages = history.filter(
-        (item): item is Extract<RealtimeItem, { type: "message" }> =>
-            item.type === "message",
-    )
+    // Build display items preserving order from history
+    const displayItems: DisplayItem[] = []
 
-    // Filter out messages without text content
-    const messagesWithText = messages.filter((item) => {
-        let text = ""
-        for (const c of item.content || []) {
-            if (c.type === "input_text" || c.type === "output_text") {
-                text += c.text
-            } else if (c.type === "input_audio" && c.transcript) {
-                text += c.transcript
-            } else if (c.type === "output_audio" && c.transcript) {
-                text += c.transcript
+    for (const item of history) {
+        if (item.type === "message") {
+            // Extract text from message content
+            let text = ""
+            for (const c of item.content || []) {
+                if (c.type === "input_text" || c.type === "output_text") {
+                    text += c.text
+                } else if (c.type === "input_audio" && c.transcript) {
+                    text += c.transcript
+                } else if (c.type === "output_audio" && c.transcript) {
+                    text += c.transcript
+                }
             }
+            // Only include messages with text content
+            if (text.trim().length > 0) {
+                displayItems.push({ kind: "message", item, text })
+            }
+        } else if (item.type === "function_call") {
+            displayItems.push({ kind: "function_call", item })
         }
-        return text.trim().length > 0
-    })
+    }
+
+    // For latency calculation, get messages only
+    const messagesWithText = displayItems
+        .filter(
+            (d): d is Extract<DisplayItem, { kind: "message" }> =>
+                d.kind === "message",
+        )
+        .map((d) => d.item)
 
     const showTypingIndicator = isUserTurn || isAgentTurn
 
     return (
         <Conversation className="h-full">
             <ConversationContent>
-                {messagesWithText.length === 0 && !showTypingIndicator ? (
+                {displayItems.length === 0 && !showTypingIndicator ? (
                     <ConversationEmptyState
                         title="No messages yet"
                         description="Start a conversation to see messages here"
                     />
                 ) : (
                     <>
-                        {messagesWithText.map((item, index) => {
+                        {displayItems.map((displayItem) => {
+                            if (displayItem.kind === "function_call") {
+                                const { item } = displayItem
+                                const state = mapStatusToState(item.status)
+                                const parsedArgs = parseArguments(
+                                    item.arguments,
+                                )
+
+                                return (
+                                    <div
+                                        key={item.itemId}
+                                        className="px-4 py-2"
+                                    >
+                                        <Tool
+                                            defaultOpen={
+                                                item.status === "in_progress"
+                                            }
+                                        >
+                                            <ToolHeader
+                                                title={item.name}
+                                                type="tool-invocation"
+                                                state={state}
+                                            />
+                                            <ToolContent>
+                                                <ToolInput input={parsedArgs} />
+                                                <ToolOutput
+                                                    output={item.output}
+                                                    errorText={
+                                                        item.status ===
+                                                        "incomplete"
+                                                            ? "Function call incomplete"
+                                                            : undefined
+                                                    }
+                                                />
+                                            </ToolContent>
+                                        </Tool>
+                                    </div>
+                                )
+                            }
+
+                            // Message item
+                            const { item, text } = displayItem
                             const role =
                                 item.role === "user" ? "user" : "assistant"
 
-                            // Extract text from content
-                            let text = ""
-                            for (const c of item.content || []) {
-                                if (
-                                    c.type === "input_text" ||
-                                    c.type === "output_text"
-                                ) {
-                                    text += c.text
-                                } else if (
-                                    c.type === "input_audio" &&
-                                    c.transcript
-                                ) {
-                                    text += c.transcript
-                                } else if (
-                                    c.type === "output_audio" &&
-                                    c.transcript
-                                ) {
-                                    text += c.transcript
-                                }
-                            }
-
-                            // Calculate latency for assistant messages (time until response started)
+                            // Calculate latency for assistant messages
                             let latency: number | null = null
                             if (role === "assistant") {
-                                // Find the preceding user message
+                                const messageIndex = messagesWithText.findIndex(
+                                    (m) => m.itemId === item.itemId,
+                                )
                                 const prevUserMessage = messagesWithText
-                                    .slice(0, index)
+                                    .slice(0, messageIndex)
                                     .reverse()
                                     .find((m) => m.role === "user")
 

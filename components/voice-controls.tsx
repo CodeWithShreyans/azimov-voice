@@ -1,7 +1,7 @@
 "use client"
 
 import { VoiceOrb } from "@/components/voice-orb"
-import { MicIcon, PlusIcon, PlayIcon, SquareStopIcon } from "lucide-react"
+import { MicIcon, PlayIcon, SquareStopIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 type VoiceControlsProps = {
@@ -10,7 +10,6 @@ type VoiceControlsProps = {
     onConnect: () => void
     onPause: () => void
     onResume: () => void
-    onNewChat: () => void
     onClear: () => void
 }
 
@@ -20,7 +19,6 @@ export function VoiceControls({
     onConnect,
     onPause,
     onResume,
-    onNewChat,
     onClear,
 }: VoiceControlsProps) {
     const isConnected = state === "connected"
@@ -44,18 +42,6 @@ export function VoiceControls({
                         aria-label="Resume conversation"
                     >
                         <PlayIcon className="size-8 ml-1" />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={onNewChat}
-                        className={cn(
-                            "relative flex size-16 items-center justify-center rounded-full transition-all",
-                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                            "bg-muted text-muted-foreground hover:bg-muted/80",
-                        )}
-                        aria-label="Start new conversation"
-                    >
-                        <PlusIcon className="size-6" />
                     </button>
                     <button
                         type="button"
@@ -106,7 +92,7 @@ export function VoiceControls({
                 )}
                 {isPaused && (
                     <p className="text-xs text-muted-foreground mt-1">
-                        Resume to continue • New to start fresh
+                        Resume to continue • Clear to end
                     </p>
                 )}
             </div>

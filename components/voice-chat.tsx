@@ -14,7 +14,6 @@ export function VoiceChat() {
         connect,
         pause,
         resume,
-        newChat,
         clear,
     } = useVoiceSession()
 
@@ -35,7 +34,6 @@ export function VoiceChat() {
                     onConnect={connect}
                     onPause={pause}
                     onResume={resume}
-                    onNewChat={newChat}
                     onClear={clear}
                 />
             </div>

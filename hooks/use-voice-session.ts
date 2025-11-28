@@ -3,7 +3,7 @@
 import { createVoiceAgent } from "@/lib/agent"
 import { getEphemeralKey } from "@/lib/actions"
 import { useLocation } from "@/lib/location-context"
-import { RealtimeSession } from "@openai/agents/realtime"
+import { OpenAIRealtimeWebRTC, RealtimeSession } from "@openai/agents/realtime"
 import { useEffect, useRef, useState, useMemo, useCallback } from "react"
 import type { RealtimeItem } from "@openai/agents/realtime"
 
@@ -48,8 +48,34 @@ export function useVoiceSession() {
 
             const voiceAgent = createVoiceAgent(city, country)
 
+            const transport = new OpenAIRealtimeWebRTC({
+                apiKey: ephemeralKey,
+            })
+
             const session = new RealtimeSession(voiceAgent, {
-                transport: "webrtc",
+                transport,
+                historyStoreAudio: true,
+                config: {
+                    audio: {
+                        input: {
+                            format: "pcm16",
+                            noiseReduction: null,
+                            transcription: {
+                                model: "whisper-1",
+                            },
+                            turnDetection: {
+                                type: "semantic_vad",
+                                createResponse: true,
+                                interruptResponse: true,
+                                eagerness: "high",
+                            },
+                        },
+                        output: {
+                            format: "pcm16",
+                            voice: "marin",
+                        },
+                    },
+                },
             })
 
             session.on("tool_approval_requested", (toolName, toolInput) => {
@@ -68,20 +94,6 @@ export function useVoiceSession() {
 
             await session.connect({ apiKey: ephemeralKey })
 
-            // session.updateHistory([
-            //     {
-            //         type: "message",
-            //         itemId: "system-1",
-            //         content: [
-            //             {
-            //                 type: "input_text",
-            //                 text: "Start the conversation",
-            //             },
-            //         ],
-            //         role: "system",
-            //     },
-            // ])
-
             session.transport.sendEvent({
                 type: "conversation.item.create",
                 item: {
@@ -99,6 +111,42 @@ export function useVoiceSession() {
             session.transport.sendEvent({
                 type: "response.create",
             })
+
+            // transport.connectionState.peerConnection
+            //     ?.getSenders()
+            //     .forEach(async (sender) => {
+            //         const track = sender.track
+            //         if (!track) return
+            //         console.log("TRACK", track?.kind, track?.id)
+
+            //         // @ts-ignore
+            //         await window.SpeechRecognition.install({
+            //             langs: ["en-US"],
+            //             processLocally: true,
+            //         })
+
+            //         console.log("INSTALLED")
+
+            //         const recognition = new window.SpeechRecognition()
+            //         ;(
+            //             recognition as unknown as { processLocally: boolean }
+            //         ).processLocally = true
+            //         ;(recognition.start as (track?: MediaStreamTrack) => void)(
+            //             track,
+            //         )
+            //         recognition.onresult = (event) => {
+            //             console.log(
+            //                 "TRANSCRIPT",
+            //                 event.results[0]?.[0]?.transcript,
+            //             )
+            //         }
+            //         recognition.onerror = (event) => {
+            //             console.error("ERROR", event.error)
+            //         }
+            //         recognition.onend = () => {
+            //             console.log("END")
+            //         }
+            //     })
 
             sessionRef.current = session
             setState("connected")

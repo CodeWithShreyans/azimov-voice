@@ -25,7 +25,6 @@ export default async function RootLayout({
     children: React.ReactNode
 }>) {
     const headersList = await headers()
-    console.log(Array.from(headersList.entries()))
     const country = headersList.get("x-vercel-ip-country")
     const city = headersList.get("x-vercel-ip-city")
     return (

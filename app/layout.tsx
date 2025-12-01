@@ -3,6 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google"
 import "./globals.css"
 import { headers } from "next/headers"
 import { LocationProvider } from "@/lib/location-context"
+import { RecentEventsProvider } from "@/lib/recent-events-context"
+import { searchWebWithExa } from "@/lib/actions"
 
 const geistSans = Geist({
     variable: "--font-geist-sans",
@@ -27,13 +29,19 @@ export default async function RootLayout({
     const headersList = await headers()
     const country = headersList.get("x-vercel-ip-country")
     const city = headersList.get("x-vercel-ip-city")
+    const recentEvents = await searchWebWithExa({
+        query: "recent events",
+        country: country,
+    })
     return (
         <html lang="en">
             <body
                 className={`${geistSans.variable} ${geistMono.variable} antialiased`}
             >
                 <LocationProvider city={city} country={country}>
-                    {children}
+                    <RecentEventsProvider recentEvents={recentEvents}>
+                        {children}
+                    </RecentEventsProvider>
                 </LocationProvider>
             </body>
         </html>

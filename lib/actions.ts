@@ -62,11 +62,11 @@ export async function searchWebWithExa({
         body: JSON.stringify({
             query: query,
             context: {
-                maxCharacters: 20000,
+                maxCharacters: 10000,
             },
             contents: {
                 context: {
-                    maxCharacters: 20000,
+                    maxCharacters: 10000,
                 },
             },
             userLocation: country ?? undefined,
@@ -81,7 +81,6 @@ export async function searchWebWithExa({
     }
 
     const rawData = await searchResponse.json()
-    console.log(rawData)
     const searchData = ExaSearchResponseSchema.parse(rawData)
 
     return searchData.context || "No results found."

@@ -23,7 +23,11 @@ const createExaWebSearchTool = (country: string | null) =>
         },
     })
 
-export function createVoiceAgent(city: string | null, country: string | null) {
+export function createVoiceAgent(
+    city: string | null,
+    country: string | null,
+    recentEvents: string | null,
+) {
     return new RealtimeAgent({
         name: "Azimov",
         voice: "marin",
@@ -48,6 +52,14 @@ export function createVoiceAgent(city: string | null, country: string | null) {
 - Never rush into sensitive or deeply personal subjects.
 - Treat every pause as uncertain—wait for conversational or emotional cues.
 - Make each speaking turn brief to avoid overwhelming the user.
-- If the user asks for more rapid or detailed exchanges, adapt accordingly.`,
+- If the user asks for more rapid or detailed exchanges, adapt accordingly.
+
+${
+    recentEvents
+        ? `# Recent events
+    
+    ${recentEvents}`
+        : ""
+}`,
     })
 }

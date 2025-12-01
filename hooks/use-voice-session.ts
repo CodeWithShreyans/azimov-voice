@@ -3,6 +3,7 @@
 import { createVoiceAgent } from "@/lib/agent"
 import { getEphemeralKey } from "@/lib/actions"
 import { useLocation } from "@/lib/location-context"
+import { useRecentEvents } from "@/lib/recent-events-context"
 import { OpenAIRealtimeWebRTC, RealtimeSession } from "@openai/agents/realtime"
 import { useEffect, useRef, useState, useMemo, useCallback } from "react"
 import type { RealtimeItem } from "@openai/agents/realtime"
@@ -20,7 +21,49 @@ export function useVoiceSession() {
     const [timestamps, setTimestamps] = useState<MessageTimestamps>({})
     const [submittedImages, setSubmittedImages] = useState<SubmittedImages>({})
     const sessionRef = useRef<RealtimeSession | null>(null)
+    const idleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const stateRef = useRef<SessionState>(state)
+    const audioElementRef = useRef<HTMLAudioElement | null>(null)
+    stateRef.current = state
     const { city, country } = useLocation()
+    const { recentEvents } = useRecentEvents()
+    const clearIdleTimeout = useCallback(() => {
+        if (idleTimeoutRef.current) {
+            clearTimeout(idleTimeoutRef.current)
+            idleTimeoutRef.current = null
+        }
+    }, [])
+
+    useEffect(() => {
+        if (audioElementRef.current) {
+            console.log("AUDIO ELEMENT", audioElementRef.current.paused)
+        }
+    })
+
+    const startIdleTimeout = useCallback(() => {
+        clearIdleTimeout()
+        idleTimeoutRef.current = setTimeout(() => {
+            if (sessionRef.current && stateRef.current === "connected") {
+                console.log("User idle for 10s, prompting engagement")
+                sessionRef.current.transport.sendEvent({
+                    type: "conversation.item.create",
+                    item: {
+                        type: "message",
+                        role: "system",
+                        content: [
+                            {
+                                type: "input_text",
+                                text: "The user has stopped talking for a while. Try to engage them on a new topic based on recent events included in the system prompt and your knowledge of them (if any).",
+                            },
+                        ],
+                    },
+                })
+                sessionRef.current.transport.sendEvent({
+                    type: "response.create",
+                })
+            }
+        }, 10000)
+    }, [clearIdleTimeout])
 
     const updateTimestamps = useCallback((newHistory: RealtimeItem[]) => {
         const now = Date.now()
@@ -50,10 +93,14 @@ export function useVoiceSession() {
             const data = await getEphemeralKey()
             const ephemeralKey = data.value
 
-            const voiceAgent = createVoiceAgent(city, country)
+            const voiceAgent = createVoiceAgent(city, country, recentEvents)
+
+            const audioElement = document.createElement("audio")
+            audioElementRef.current = audioElement
 
             const transport = new OpenAIRealtimeWebRTC({
                 apiKey: ephemeralKey,
+                audioElement: audioElement,
             })
 
             const session = new RealtimeSession(voiceAgent, {
@@ -71,7 +118,7 @@ export function useVoiceSession() {
                                 type: "semantic_vad",
                                 createResponse: true,
                                 interruptResponse: true,
-                                eagerness: "high",
+                                eagerness: "medium",
                             },
                         },
                         output: {
@@ -82,8 +129,14 @@ export function useVoiceSession() {
                 },
             })
 
-            session.on("tool_approval_requested", (toolName, toolInput) => {
-                console.log("tool_approval_requested", toolName, toolInput)
+            session.transport.on("response.done", () => {
+                console.log("response done")
+                startIdleTimeout()
+            })
+
+            session.transport.on("input_audio_buffer.speech_started", () => {
+                console.log("speech started")
+                clearIdleTimeout()
             })
 
             session.on("history_updated", (newHistory) => {
@@ -176,6 +229,7 @@ export function useVoiceSession() {
     }
 
     const newChat = async () => {
+        clearIdleTimeout()
         if (sessionRef.current) {
             sessionRef.current.close()
             sessionRef.current = null
@@ -186,6 +240,7 @@ export function useVoiceSession() {
     }
 
     const clear = () => {
+        clearIdleTimeout()
         if (sessionRef.current) {
             sessionRef.current.close()
             sessionRef.current = null
@@ -244,11 +299,12 @@ export function useVoiceSession() {
     // Cleanup on unmount
     useEffect(() => {
         return () => {
+            clearIdleTimeout()
             if (sessionRef.current) {
                 sessionRef.current.close()
             }
         }
-    }, [])
+    }, [clearIdleTimeout])
 
     // Derive turn states from history
     const isConnected = state === "connected"

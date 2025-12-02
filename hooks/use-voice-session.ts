@@ -21,6 +21,26 @@ type SessionState = "idle" | "connecting" | "connected" | "paused" | "error"
 export type MessageTimestamps = Record<string, number>
 export type SubmittedImages = Record<string, string[]>
 
+// class CustomOpenAIRealtimeWebRTC extends OpenAIRealtimeWebRTC {
+//     override async mute(muted: boolean) {
+//         if (this.connectionState.peerConnection) {
+//             const peerConnection = this.connectionState.peerConnection
+//             if (muted) {
+//                 peerConnection.getSenders().forEach((sender) => {
+//                     if (sender.track) {
+//                         sender.track.stop()
+//                     }
+//                 })
+//             } else {
+//                 const stream = await navigator.mediaDevices.getUserMedia({
+//                     audio: true,
+//                 })
+//                 peerConnection.addTrack(stream.getAudioTracks()[0]!)
+//             }
+//         }
+//     }
+// }
+
 export function useVoiceSession() {
     const [state, setState] = useState<SessionState>("idle")
     const [history, setHistory] = useState<RealtimeItem[]>([])

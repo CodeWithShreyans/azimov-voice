@@ -1,9 +1,17 @@
 "use client"
 
-import { createVoiceAgent } from "@/lib/agent"
+import { createVoiceAgent, pickVoiceForPersonality } from "@/lib/agent"
 import { getEphemeralKey } from "@/lib/actions"
 import { useLocation } from "@/lib/location-context"
 import { useRecentEvents } from "@/lib/recent-events-context"
+import { usePersonality } from "@/lib/personality-context"
+import { sessionConfig, IDLE_TIMEOUT_MS } from "@/lib/session-config"
+import {
+    sendStartConversation,
+    sendIdleEngagementPrompt,
+    deriveTurnState,
+    getLastMessageId,
+} from "@/lib/session-events"
 import { OpenAIRealtimeWebRTC, RealtimeSession } from "@openai/agents/realtime"
 import { useEffect, useRef, useState, useMemo, useCallback } from "react"
 import type { RealtimeItem } from "@openai/agents/realtime"
@@ -11,8 +19,6 @@ import type { RealtimeItem } from "@openai/agents/realtime"
 type SessionState = "idle" | "connecting" | "connected" | "paused" | "error"
 
 export type MessageTimestamps = Record<string, number>
-
-// Maps the last message ID before image submission to the submitted image URLs
 export type SubmittedImages = Record<string, string[]>
 
 export function useVoiceSession() {
@@ -20,13 +26,23 @@ export function useVoiceSession() {
     const [history, setHistory] = useState<RealtimeItem[]>([])
     const [timestamps, setTimestamps] = useState<MessageTimestamps>({})
     const [submittedImages, setSubmittedImages] = useState<SubmittedImages>({})
+
     const sessionRef = useRef<RealtimeSession | null>(null)
     const idleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const stateRef = useRef<SessionState>(state)
     const audioElementRef = useRef<HTMLAudioElement | null>(null)
+
     stateRef.current = state
+
     const { city, country } = useLocation()
     const { recentEvents } = useRecentEvents()
+    const { personality } = usePersonality()
+
+    const voice = useMemo(
+        () => pickVoiceForPersonality(personality),
+        [personality],
+    )
+
     const clearIdleTimeout = useCallback(() => {
         if (idleTimeoutRef.current) {
             clearTimeout(idleTimeoutRef.current)
@@ -34,35 +50,14 @@ export function useVoiceSession() {
         }
     }, [])
 
-    useEffect(() => {
-        if (audioElementRef.current) {
-            console.log("AUDIO ELEMENT", audioElementRef.current.paused)
-        }
-    })
-
     const startIdleTimeout = useCallback(() => {
         clearIdleTimeout()
         idleTimeoutRef.current = setTimeout(() => {
             if (sessionRef.current && stateRef.current === "connected") {
-                console.log("User idle for 10s, prompting engagement")
-                sessionRef.current.transport.sendEvent({
-                    type: "conversation.item.create",
-                    item: {
-                        type: "message",
-                        role: "system",
-                        content: [
-                            {
-                                type: "input_text",
-                                text: "The user has stopped talking for a while. Try to engage them on a new topic based on recent events included in the system prompt and your knowledge of them (if any).",
-                            },
-                        ],
-                    },
-                })
-                sessionRef.current.transport.sendEvent({
-                    type: "response.create",
-                })
+                console.log("User idle, prompting engagement")
+                sendIdleEngagementPrompt(sessionRef.current)
             }
-        }, 10000)
+        }, IDLE_TIMEOUT_MS)
     }, [clearIdleTimeout])
 
     const updateTimestamps = useCallback((newHistory: RealtimeItem[]) => {
@@ -86,47 +81,33 @@ export function useVoiceSession() {
         })
     }, [])
 
-    const connect = async () => {
+    const connect = useCallback(async () => {
         try {
             setState("connecting")
 
             const data = await getEphemeralKey()
             const ephemeralKey = data.value
 
-            const voiceAgent = createVoiceAgent(city, country, recentEvents)
+            const voiceAgent = createVoiceAgent(
+                city,
+                country,
+                recentEvents,
+                personality,
+                voice,
+            )
 
             const audioElement = document.createElement("audio")
             audioElementRef.current = audioElement
 
             const transport = new OpenAIRealtimeWebRTC({
                 apiKey: ephemeralKey,
-                audioElement: audioElement,
+                audioElement,
             })
 
             const session = new RealtimeSession(voiceAgent, {
                 transport,
                 historyStoreAudio: true,
-                config: {
-                    audio: {
-                        input: {
-                            format: "pcm16",
-                            noiseReduction: null,
-                            transcription: {
-                                model: "whisper-1",
-                            },
-                            turnDetection: {
-                                type: "semantic_vad",
-                                createResponse: true,
-                                interruptResponse: true,
-                                eagerness: "medium",
-                            },
-                        },
-                        output: {
-                            format: "pcm16",
-                            voice: "marin",
-                        },
-                    },
-                },
+                config: sessionConfig,
             })
 
             session.transport.on("response.done", () => {
@@ -151,59 +132,7 @@ export function useVoiceSession() {
 
             await session.connect({ apiKey: ephemeralKey })
 
-            session.transport.sendEvent({
-                type: "conversation.item.create",
-                item: {
-                    type: "message",
-                    role: "system",
-                    content: [
-                        {
-                            type: "input_text",
-                            text: "Start the conversation",
-                        },
-                    ],
-                },
-            })
-
-            session.transport.sendEvent({
-                type: "response.create",
-            })
-
-            // transport.connectionState.peerConnection
-            //     ?.getSenders()
-            //     .forEach(async (sender) => {
-            //         const track = sender.track
-            //         if (!track) return
-            //         console.log("TRACK", track?.kind, track?.id)
-
-            //         // @ts-ignore
-            //         await window.SpeechRecognition.install({
-            //             langs: ["en-US"],
-            //             processLocally: true,
-            //         })
-
-            //         console.log("INSTALLED")
-
-            //         const recognition = new window.SpeechRecognition()
-            //         ;(
-            //             recognition as unknown as { processLocally: boolean }
-            //         ).processLocally = true
-            //         ;(recognition.start as (track?: MediaStreamTrack) => void)(
-            //             track,
-            //         )
-            //         recognition.onresult = (event) => {
-            //             console.log(
-            //                 "TRANSCRIPT",
-            //                 event.results[0]?.[0]?.transcript,
-            //             )
-            //         }
-            //         recognition.onerror = (event) => {
-            //             console.error("ERROR", event.error)
-            //         }
-            //         recognition.onend = () => {
-            //             console.log("END")
-            //         }
-            //     })
+            sendStartConversation(session)
 
             sessionRef.current = session
             setState("connected")
@@ -212,23 +141,32 @@ export function useVoiceSession() {
             console.error("Failed to connect:", error)
             setState("error")
         }
-    }
+    }, [
+        city,
+        country,
+        recentEvents,
+        personality,
+        voice,
+        startIdleTimeout,
+        clearIdleTimeout,
+        updateTimestamps,
+    ])
 
-    const pause = () => {
+    const pause = useCallback(() => {
         if (sessionRef.current) {
             sessionRef.current.mute(true)
             setState("paused")
         }
-    }
+    }, [])
 
-    const resume = () => {
+    const resume = useCallback(() => {
         if (sessionRef.current) {
             sessionRef.current.mute(false)
             setState("connected")
         }
-    }
+    }, [])
 
-    const newChat = async () => {
+    const newChat = useCallback(async () => {
         clearIdleTimeout()
         if (sessionRef.current) {
             sessionRef.current.close()
@@ -237,9 +175,9 @@ export function useVoiceSession() {
         setHistory([])
         setTimestamps({})
         await connect()
-    }
+    }, [clearIdleTimeout, connect])
 
-    const clear = () => {
+    const clear = useCallback(() => {
         clearIdleTimeout()
         if (sessionRef.current) {
             sessionRef.current.close()
@@ -249,86 +187,48 @@ export function useVoiceSession() {
         setTimestamps({})
         setSubmittedImages({})
         setState("idle")
-    }
+    }, [clearIdleTimeout])
 
-    const interrupt = () => {
-        if (sessionRef.current) {
-            sessionRef.current.interrupt()
-        }
-    }
+    const interrupt = useCallback(() => {
+        sessionRef.current?.interrupt()
+    }, [])
 
-    const sendMessage = (text: string) => {
-        if (sessionRef.current) {
-            sessionRef.current.sendMessage(text)
-        }
-    }
+    const sendMessage = useCallback((text: string) => {
+        sessionRef.current?.sendMessage(text)
+    }, [])
 
-    const addImage = (imageDataUrl: string, triggerResponse = true) => {
-        if (sessionRef.current) {
-            sessionRef.current.addImage(imageDataUrl, { triggerResponse })
-        }
-    }
-
-    const getLastMessageId = useCallback(() => {
-        // Find the last message in history
-        for (let i = history.length - 1; i >= 0; i--) {
-            const item = history[i]
-            if (item?.type === "message") {
-                return item.itemId
-            }
-        }
-        return null
-    }, [history])
+    const addImage = useCallback(
+        (imageDataUrl: string, triggerResponse = true) => {
+            sessionRef.current?.addImage(imageDataUrl, { triggerResponse })
+        },
+        [],
+    )
 
     const storeSubmittedImages = useCallback(
         (imageUrls: string[]) => {
-            const lastMessageId = getLastMessageId()
-            if (lastMessageId && imageUrls.length > 0) {
+            const lastId = getLastMessageId(history)
+            if (lastId && imageUrls.length > 0) {
                 setSubmittedImages((prev) => ({
                     ...prev,
-                    [lastMessageId]: [
-                        ...(prev[lastMessageId] || []),
-                        ...imageUrls,
-                    ],
+                    [lastId]: [...(prev[lastId] || []), ...imageUrls],
                 }))
             }
         },
-        [getLastMessageId],
+        [history],
     )
 
     // Cleanup on unmount
     useEffect(() => {
         return () => {
             clearIdleTimeout()
-            if (sessionRef.current) {
-                sessionRef.current.close()
-            }
+            sessionRef.current?.close()
         }
     }, [clearIdleTimeout])
 
-    // Derive turn states from history
+    // Derived state
     const isConnected = state === "connected"
     const isPaused = state === "paused"
-
-    // Get the last message from history
-    const lastMessage = useMemo(() => {
-        const messages = history.filter(
-            (item): item is Extract<RealtimeItem, { type: "message" }> =>
-                item.type === "message",
-        )
-        return messages[messages.length - 1]
-    }, [history])
-
-    // User turn: history empty OR last message is from assistant
-    // Agent turn: last message is from user
-    const isUserTurn =
-        isConnected &&
-        lastMessage &&
-        lastMessage.role === "assistant" &&
-        lastMessage.status === "completed"
-    const isAgentTurn = isConnected && !isUserTurn
-
-    console.log(history)
+    const { isUserTurn, isAgentTurn } = deriveTurnState(history, isConnected)
 
     return {
         state,

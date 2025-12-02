@@ -10,16 +10,6 @@ const ExaSearchResponseSchema = z.object({
 })
 
 export async function getEphemeralKey() {
-    const sessionConfig = {
-        session: {
-            type: "realtime",
-            model: "gpt-realtime",
-            audio: {
-                output: { voice: "marin" },
-            },
-        },
-    }
-
     const response = await fetch(
         "https://api.openai.com/v1/realtime/client_secrets",
         {
@@ -28,7 +18,12 @@ export async function getEphemeralKey() {
                 Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
                 "Content-Type": "application/json",
             },
-            body: JSON.stringify(sessionConfig),
+            body: JSON.stringify({
+                session: {
+                    type: "realtime",
+                    model: "gpt-realtime",
+                },
+            }),
         },
     )
 

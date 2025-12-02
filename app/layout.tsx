@@ -4,7 +4,9 @@ import "./globals.css"
 import { headers } from "next/headers"
 import { LocationProvider } from "@/lib/location-context"
 import { RecentEventsProvider } from "@/lib/recent-events-context"
+import { PersonalityProvider } from "@/lib/personality-context"
 import { searchWebWithExa } from "@/lib/actions"
+import personalities from "@/lib/personalities.json"
 
 const geistSans = Geist({
     variable: "--font-geist-sans",
@@ -33,6 +35,13 @@ export default async function RootLayout({
         query: "recent events",
         country: country,
     })
+    const personality =
+        (personalities as { prompt: string; sex: string }[])[
+            Math.floor(
+                Math.random() *
+                    (personalities as { prompt: string; sex: string }[]).length,
+            )
+        ] ?? null
     return (
         <html lang="en">
             <body
@@ -40,7 +49,9 @@ export default async function RootLayout({
             >
                 <LocationProvider city={city} country={country}>
                     <RecentEventsProvider recentEvents={recentEvents}>
-                        {children}
+                        <PersonalityProvider personality={personality}>
+                            {children}
+                        </PersonalityProvider>
                     </RecentEventsProvider>
                 </LocationProvider>
             </body>
